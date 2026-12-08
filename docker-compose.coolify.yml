@@ -1,0 +1,59 @@
+# Slimmer compose for Coolify: Coolify often manages the public proxy/domain.
+# Use this if you prefer Coolify scheduled tasks instead of the cron sidecar.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: signalreach
+      POSTGRES_USER: signalreach
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - signalreach_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signalreach -d signalreach"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://signalreach:${POSTGRES_PASSWORD}@db:5432/signalreach
+      DEMO_MODE: ${DEMO_MODE:-false}
+      SESSION_SECRET: ${SESSION_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH}
+      CRON_SECRET: ${CRON_SECRET}
+      UNSUBSCRIBE_SECRET: ${UNSUBSCRIBE_SECRET}
+      UNSUBSCRIBE_URL_BASE: ${UNSUBSCRIBE_URL_BASE}
+      RAPIDAPI_KEY: ${RAPIDAPI_KEY:-}
+      HUNTER_API_KEY: ${HUNTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      IMAP_HOST: ${IMAP_HOST:-}
+      IMAP_USER: ${IMAP_USER:-}
+      IMAP_PASS: ${IMAP_PASS:-}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}
+      PORT: 3847
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "3847:3847"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3847/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  signalreach_pg:
