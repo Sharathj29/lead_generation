@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.env
+.env.local
+.env.*.local
+data/*.db
+data/*.db-*
+coverage
+*.tsbuildinfo
+README.md
+DEPLOY.md
+signalreach.zip

@@ -1,0 +1,92 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: signalreach
+      POSTGRES_USER: signalreach
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-signalreach}
+    volumes:
+      - signalreach_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signalreach -d signalreach"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://signalreach:${POSTGRES_PASSWORD:-signalreach}@db:5432/signalreach
+      DEMO_MODE: ${DEMO_MODE:-true}
+      SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-change-me-32chars}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-changeme}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      CRON_SECRET: ${CRON_SECRET:-change-me-cron}
+      UNSUBSCRIBE_SECRET: ${UNSUBSCRIBE_SECRET:-}
+      UNSUBSCRIBE_URL_BASE: ${UNSUBSCRIBE_URL_BASE:-http://localhost:3847/api/unsubscribe}
+      RAPIDAPI_KEY: ${RAPIDAPI_KEY:-}
+      HUNTER_API_KEY: ${HUNTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      IMAP_HOST: ${IMAP_HOST:-}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_USER: ${IMAP_USER:-}
+      IMAP_PASS: ${IMAP_PASS:-}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-demo}
+      PORT: 3847
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "${APP_PORT:-3847}:3847"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3847/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  # Optional sidecar scheduler for Coolify/VPS when you prefer compose over Coolify scheduled tasks
+  cron:
+    image: curlimages/curl:8.12.1
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      CRON_SECRET: ${CRON_SECRET:-change-me-cron}
+      APP_INTERNAL_URL: http://app:3847
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "SignalReach cron sidecar started"
+        while true; do
+          HOUR=$$(date -u +%H)
+          MIN=$$(date -u +%M)
+          # Full 6-stage pipeline every 6 hours at :05
+          if [ "$$MIN" = "05" ] && [ $$((10#$$HOUR % 6)) -eq 0 ]; then
+            curl -fsS -X POST -H "Authorization: Bearer $$CRON_SECRET" -H "Content-Type: application/json" \
+              -d '{}' "$$APP_INTERNAL_URL/api/pipeline/process" || true
+          fi
+          # Approval/follow-up (SMTP send + IMAP poll) every 15 minutes
+          if [ $$((10#$$MIN % 15)) -eq 0 ]; then
+            curl -fsS -X POST -H "Authorization: Bearer $$CRON_SECRET" -H "Content-Type: application/json" \
+              -d '{"stage":"approval"}' "$$APP_INTERNAL_URL/api/pipeline/process" || true
+          fi
+          sleep 60
+        done
+
+volumes:
+  signalreach_pg:
